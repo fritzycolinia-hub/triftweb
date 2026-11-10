@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Admin — AATHRIFTSHOP{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="admin-body">
+
+  <div class="admin-shell">
+    <aside class="admin-sidebar" id="adminSidebar">
+      <a class="admin-brand" href="{{ url_for('admin_dashboard') }}">
+        <img src="{{ url_for('static', filename='images/logo.jpg') }}" alt="logo">
+        <span>Admin</span>
+      </a>
+
+      <nav class="admin-nav">
+        <a href="{{ url_for('admin_dashboard') }}" class="{{ 'active' if request.endpoint == 'admin_dashboard' }}">
+          <i class="bi bi-speedometer2"></i> Dashboard
+        </a>
+        <a href="{{ url_for('admin_products') }}" class="{{ 'active' if request.endpoint in ['admin_products', 'admin_add_product', 'admin_edit_product'] }}">
+          <i class="bi bi-box-seam"></i> Kelola Produk
+        </a>
+        <a href="{{ url_for('admin_add_product') }}" class="{{ 'active' if request.endpoint == 'admin_add_product' }}">
+          <i class="bi bi-plus-square"></i> Tambah Produk
+        </a>
+        <a href="{{ url_for('admin_orders') }}" class="{{ 'active' if request.endpoint == 'admin_orders' }}">
+          <i class="bi bi-receipt"></i> Pesanan
+        </a>
+        <a href="{{ url_for('admin_reports') }}" class="{{ 'active' if request.endpoint == 'admin_reports' }}">
+          <i class="bi bi-graph-up-arrow"></i> Laporan
+        </a>
+        <a href="{{ url_for('home') }}" target="_blank">
+          <i class="bi bi-shop"></i> Lihat Toko
+        </a>
+      </nav>
+
+      <div class="admin-foot">
+        <nav class="admin-nav">
+          <a href="{{ url_for('logout') }}" class="logout"><i class="bi bi-box-arrow-right"></i> Logout</a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="admin-main">
+      <header class="admin-topbar">
+        <div class="d-flex align-items-center gap-3">
+          <button class="btn btn-soft admin-mobile-toggle py-1 px-2" type="button" onclick="document.getElementById('adminSidebar').classList.toggle('open')">
+            <i class="bi bi-list"></i>
+          </button>
+          <h1>{% block page_title %}Dashboard{% endblock %}</h1>
+        </div>
+        <div class="admin-user">
+          <i class="bi bi-person-circle fs-5"></i>
+          <span>{{ session.get('user', 'admin').split('@')[0].capitalize() }}</span>
+        </div>
+      </header>
+
+      <div class="admin-content">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+            <div class="alert alert-{{ category if category != 'message' else 'info' }} alert-dismissible fade show" role="alert">
+              {{ message }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

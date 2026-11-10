@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, render_template, request, redirect, url_for, session
+from flask import Flask, jsonify, render_template, request, redirect, url_for, session, flash
 import os
 import qrcode
 import io
@@ -21,7 +21,7 @@ app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config['MYSQL_HOST'] = "localhost"
 app.config['MYSQL_USER'] = "root"
 app.config['MYSQL_PASSWORD'] = ""
-app.config['MYSQL_DB'] = "db_name"
+app.config['MYSQL_DB'] = "thrifshop"
 
 
 
@@ -119,8 +119,50 @@ def admin_required(f):
 
 
 @app.route("/admin")
+@admin_required
 def admin_dashboard():
-    return render_template("admin_dashboard.html")
+    db = get_connection()
+    cursor = db.cursor(pymysql.cursors.DictCursor)
+
+    cursor.execute("SELECT COUNT(*) AS c FROM products")
+    total_products = cursor.fetchone()["c"]
+
+    cursor.execute("SELECT COUNT(*) AS c FROM products WHERE stock <= 3")
+    low_stock = cursor.fetchone()["c"]
+
+    cursor.execute("SELECT COUNT(*) AS c FROM orders")
+    total_orders = cursor.fetchone()["c"]
+
+    cursor.execute("SELECT COUNT(*) AS c FROM orders WHERE status = 'pending'")
+    pending_orders = cursor.fetchone()["c"]
+
+    cursor.execute("SELECT IFNULL(SUM(total), 0) AS s FROM orders")
+    revenue = cursor.fetchone()["s"]
+
+    cursor.execute("SELECT COUNT(*) AS c FROM users")
+    total_users = cursor.fetchone()["c"]
+
+    cursor.execute("""
+        SELECT id, customer_name, total, status, created_at
+        FROM orders
+        ORDER BY id DESC
+        LIMIT 5
+    """)
+    recent_orders = cursor.fetchall()
+
+    cursor.close()
+    db.close()
+
+    stats = {
+        "products": total_products,
+        "low_stock": low_stock,
+        "orders": total_orders,
+        "pending": pending_orders,
+        "revenue": revenue,
+        "users": total_users,
+    }
+
+    return render_template("admin_dashboard.html", stats=stats, recent_orders=recent_orders)
 
 @app.route("/admin/products")
 @admin_required
@@ -202,12 +244,13 @@ def admin_edit_product(id):
         price = request.form.get("price")
         stock = request.form.get("stock")
         image = request.form.get("image")
+        description = request.form.get("description")
 
         cursor.execute("""
             UPDATE products
-            SET name=%s, price=%s, stock=%s, image=%s
+            SET name=%s, price=%s, stock=%s, image=%s, description=%s
             WHERE id=%s
-        """, (name, price, stock, image, id))
+        """, (name, price, stock, image, description, id))
 
         db.commit()
         cursor.close()
@@ -479,6 +522,25 @@ def delete_cart_item(product_id):
 
 
 
+@app.route("/remove_cart_item/<int:product_id>", methods=["POST"])
+def remove_cart_item(product_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"error": "not_logged_in"}), 403
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "DELETE FROM cart WHERE user_id = %s AND product_id = %s",
+        (user_id, product_id)
+    )
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    return jsonify({"success": True})
+
+
 @app.route("/clear_cart")
 def clear_cart():
     session["cart"] = []
@@ -540,9 +602,24 @@ def register():
 @app.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
     if request.method == 'POST':
-        email = request.form.get('email')
-        # nanti bisa tambahkan logika untuk kirim email reset password
-        return render_template('forgot.html', message="Link reset password telah dikirim ke email Anda (contoh).")
+        email = (request.form.get('email') or '').strip()
+
+        db = get_connection()
+        cursor = db.cursor(pymysql.cursors.DictCursor)
+        cursor.execute("SELECT id FROM users WHERE email = %s", (email,))
+        user = cursor.fetchone()
+        cursor.close()
+        db.close()
+
+        if not user:
+            return render_template('forgot.html', error="Email tidak terdaftar.")
+
+        return render_template(
+            'reset.html',
+            email=email,
+            info="Email ditemukan. Silakan buat password baru."
+        )
+
     return render_template('forgot.html')
 
 
@@ -591,23 +668,40 @@ def checkout(product_id):
 
     if request.method == "POST":
 
-        full_name = request.form.get("first_name") + " " + request.form.get("last_name")
+        if product["stock"] is not None and product["stock"] <= 0:
+            cursor.close()
+            conn.close()
+            return redirect(url_for("product_detail", product_id=product_id))
+
+        full_name = (request.form.get("first_name") or "").strip() + " " + (request.form.get("last_name") or "").strip()
 
         cursor.execute("""
             INSERT INTO orders 
-            (product_id, customer_name, delivery_method, payment_method, shipping, total)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            (product_id, customer_name, delivery_method, payment_method, shipping, total, status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
         """, (
             product_id,
-            full_name,
+            full_name.strip(),
             request.form.get("delivery_method"),
             request.form.get("payment_method"),
             0,
-            product["price"]
+            product["price"],
+            "pending"
         ))
 
-        conn.commit()
         order_id = cursor.lastrowid
+
+        cursor.execute(
+            "UPDATE products SET stock = stock - 1 WHERE id = %s AND stock > 0",
+            (product_id,)
+        )
+
+        cursor.execute(
+            "DELETE FROM cart WHERE user_id = %s AND product_id = %s",
+            (session.get("user_id"), product_id)
+        )
+
+        conn.commit()
 
         cursor.close()
         conn.close()
@@ -755,24 +849,45 @@ def get_cart_items():
 @app.route('/change-password', methods=['GET', 'POST'])
 def change_password():
     if request.method == 'POST':
-        new_password = request.form['password']
-        # UPDATE password user di database di sini
+        email = (request.form.get('email') or '').strip()
+        password = request.form.get('password') or ''
+        confirm = request.form.get('password_confirm') or ''
+
+        if len(password) < 8:
+            return render_template('reset.html', email=email, error="Password minimal 8 karakter.")
+        if password != confirm:
+            return render_template('reset.html', email=email, error="Konfirmasi password tidak cocok.")
+
+        db = get_connection()
+        cursor = db.cursor()
+        cursor.execute("UPDATE users SET password = %s WHERE email = %s", (password, email))
+        db.commit()
+        cursor.close()
+        db.close()
+
+        flash("Password berhasil diubah. Silakan login.", "success")
         return redirect(url_for('login'))
 
-    return render_template('reset.html')
+    email = request.args.get('email', '')
+    return render_template('reset.html', email=email)
 
 
 @app.route("/subscribe", methods=["POST"])
 def subscribe():
-    email = request.form.get("email")
+    email = (request.form.get("email") or "").strip()
+    if not email:
+        return jsonify({"success": False})
 
-    # (opsional) simpan ke database kalau mau
-    # db = get_connection()
-    # cursor = db.cursor()
-    # cursor.execute("INSERT INTO subscribers (email) VALUES (%s)", (email,))
-    # db.commit()
-    # cursor.close()
-    # db.close()
+    db = get_connection()
+    cursor = db.cursor()
+    try:
+        cursor.execute("INSERT IGNORE INTO subscribers (email) VALUES (%s)", (email,))
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        cursor.close()
+        db.close()
 
     return jsonify({"success": True})
 
