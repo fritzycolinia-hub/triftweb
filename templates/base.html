@@ -36,10 +36,10 @@
 
       <div class="collapse navbar-collapse nav-links-wrap">
         <ul class="navbar-nav nav-links mx-auto">
-          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'home' }}" href="{{ url_for('home') }}">Home</a></li>
-          <li class="nav-item"><a class="nav-link" href="{{ url_for('home') }}#products">Shop</a></li>
-          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'about' }}" href="{{ url_for('about') }}">About</a></li>
-          <li class="nav-item"><a class="nav-link" href="{{ url_for('about') }}#faq">FAQ</a></li>
+          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'home' }}" data-nav="home" href="{{ url_for('home') }}">Home</a></li>
+          <li class="nav-item"><a class="nav-link" data-nav="shop" href="{{ url_for('home') }}#products">Shop</a></li>
+          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'about' }}" data-nav="about" href="{{ url_for('about') }}">About</a></li>
+          <li class="nav-item"><a class="nav-link" data-nav="faq" href="{{ url_for('about') }}#faq">FAQ</a></li>
         </ul>
       </div>
 

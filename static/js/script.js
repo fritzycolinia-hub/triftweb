@@ -206,10 +206,32 @@ function initSubscribe() {
   });
 }
 
+/* ---------- Active nav based on hash ---------- */
+function setActivePair(parentKey, hashKey, childKey, useHash) {
+  const parentLink = document.querySelector(`.nav-links [data-nav="${parentKey}"]`);
+  const childLink = document.querySelector(`.nav-links [data-nav="${childKey}"]`);
+  if (!parentLink || !childLink) return;
+
+  const onThisPage = parentLink.classList.contains('active') || childLink.classList.contains('active');
+  if (!onThisPage) return;
+
+  const isChild = useHash && window.location.hash === hashKey;
+  parentLink.classList.toggle('active', !isChild);
+  childLink.classList.toggle('active', isChild);
+}
+
+function updateActiveNav() {
+  setActivePair('home', '#products', 'shop', true);
+  setActivePair('about', '#faq', 'faq', true);
+}
+
+window.addEventListener('hashchange', updateActiveNav);
+
 /* ---------- Init ---------- */
 document.addEventListener('DOMContentLoaded', () => {
   updateCartSidebar();
   initSubscribe();
+  updateActiveNav();
 
   const cartSidebar = document.getElementById('cartSidebar');
   if (cartSidebar) {
